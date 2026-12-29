@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Mi espacio · Acceso privado</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:radial-gradient(ellipse at 10% 12%,#f0c4e6 0%,transparent 55%),radial-gradient(ellipse at 96% 90%,#d1b8ed 0%,transparent 60%),#f7edf7;color:#4f2c51;font:16px/1.5 system-ui,sans-serif}
+main{width:min(92%,430px);padding:30px;border-radius:26px;background:#fff9fc;box-shadow:0 10px 38px #5024491c;border:1px solid #fff}
+.brand{font-family:Georgia,serif;font-size:32px;margin:0;color:#69386e}
+p{margin:10px 0 20px;color:#684c69}label{display:block;font-weight:600;margin:16px 0 0}input{display:block;width:100%;margin-top:5px;border:1px solid #d5badb;border-radius:12px;padding:12px;color:#452747;font:inherit;background:#fff}input:focus{outline:2px solid #a477b3;outline-offset:2px}
+button{width:100%;padding:13px;border:0;border-radius:13px;background:#773b88;color:white;font:600 16px system-ui;margin-top:20px;cursor:pointer}button:disabled{opacity:.55;cursor:wait}.secondary{background:#f1e4f6;color:#63306f;margin-top:8px}#status{font-size:14px;min-height:20px;margin-top:16px;overflow-wrap:anywhere}#login[hidden],#retry[hidden],#signout[hidden]{display:none}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<main>
+<h1 class="brand">✿ Mi espacio</h1>
+<p>Accede a tu portal privado.</p>
+<form id="login" hidden>
+<label>Correo electrónico<input name="email" type="email" autocomplete="username" required></label>
+<label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+<button type="submit">Iniciar sesión</button>
+</form>
+<p id="status" role="status" aria-live="polite">Comprobando acceso…</p>
+<button class="secondary" id="retry" hidden>Volver a intentar</button>
+<button class="secondary" id="signout" hidden>Cerrar sesión</button>
+</main>
+<script>
+(async function(){
+ const status=document.getElementById('status'),form=document.getElementById('login'),retry=document.getElementById('retry'),signout=document.getElementById('signout');
+ if(!window.supabase){status.textContent='No se pudo conectar. Comprueba internet y vuelve a cargar la página.';retry.hidden=false;retry.onclick=()=>location.reload();return}
+ const client=window.supabase.createClient('https://nruyjblrmqeprdnlutzf.supabase.co','sb_publishable_DPYMfynj9p5Sp146gQJDkg_ewnv-lSN',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
+ let busy=false;
+ function login(msg=''){form.hidden=false;retry.hidden=true;signout.hidden=true;status.textContent=msg;}
+ async function openPortal(){
+  if(busy)return;busy=true;form.hidden=true;retry.hidden=true;signout.hidden=false;status.textContent='Abriendo tu portal…';
+  try{
+   const {data:userData,error:userError}=await client.auth.getUser();
+   if(userError||!userData.user){login('Inicia sesión para continuar.');return}
+   const {data,error}=await client.storage.from('portal-app').download('portal-privado.html');
+   if(error||!data)throw Error('No se pudo acceder al archivo privado. Comprueba que portal-privado.html esté en el bucket portal-app y que se haya ejecutado el SQL.');
+   const html=await data.text();
+   if(!html.startsWith('<!doctype html>')||!html.includes('lockedCloud')||!html.includes('bootCloud'))throw Error('El archivo privado no parece ser la versión correcta de tu portal.');
+   // The private document uses the same Supabase library and same browser origin.
+   // The public loader no longer needs to refresh tokens after the portal takes over.
+   await client.auth.stopAutoRefresh();
+   document.open();document.write(html);document.close();
+  }catch(e){status.textContent=e.message||'No se pudo abrir el portal.';retry.hidden=false;signout.hidden=false;}
+  finally{busy=false}
+ }
+ retry.onclick=()=>openPortal();
+ signout.onclick=async()=>{try{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;login()}catch{status.textContent='No se pudo cerrar sesión. Vuelve a intentarlo.'}}
+ form.onsubmit=async e=>{
+  e.preventDefault();const button=form.querySelector('button');button.disabled=true;const values=new FormData(form);status.textContent='Comprobando credenciales…';
+  try{const {data,error}=await client.auth.signInWithPassword({email:String(values.get('email')),password:String(values.get('password'))});if(error||!data.session)throw Error('No se pudo iniciar sesión. Revisa tu correo y contraseña.');form.reset();await openPortal()}
+  catch(e){login(e.message||'No se pudo iniciar sesión.')}finally{button.disabled=false}
+ };
+ try{const {data,error}=await client.auth.getSession();if(!error&&data.session)await openPortal();else login()}catch{login('Comprueba tu conexión e inicia sesión.')}
+})();
+</script>
+</body>
+</html>
